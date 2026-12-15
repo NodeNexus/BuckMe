@@ -55,11 +55,10 @@ data class Expense(val id: Long, val name: String, val cents: Long, val time: Lo
 
 enum class Range(val label: String) { Today("Today"), Month("This month"), All("All") }
 
-/** Expense log: every expense is saved on the phone as soon as it is added. */
+/** Expense log: every expense is saved on the phone as soon as it is added. Separate from [Bank]. */
 class ExpenseStore(private val prefs: SharedPreferences) {
     val items = mutableStateListOf<Expense>()
     var message by mutableStateOf<String?>(null)
-    var pin by mutableStateOf(prefs.getString("pin", "") ?: "")
     var undoable by mutableStateOf<Expense?>(null)
         private set
     var range by mutableIntStateOf(prefs.getInt("range", Range.Month.ordinal))
@@ -83,7 +82,6 @@ class ExpenseStore(private val prefs: SharedPreferences) {
         prefs.edit()
             .putString("expenses", items.joinToString("\n") { "${it.id}~${clean(it.name)}~${it.cents}~${it.time}" })
             .putLong("nextExpenseId", nextId)
-            .putString("pin", pin)
             .putInt("range", range)
             .apply()
     }
@@ -134,8 +132,6 @@ class ExpenseStore(private val prefs: SharedPreferences) {
         message = "All expenses deleted"
         save()
     }
-
-    fun changePin(value: String) { pin = value; save() }
 
     // ---------- totals ----------
     private fun startOfDay(): Long = Calendar.getInstance().apply {
