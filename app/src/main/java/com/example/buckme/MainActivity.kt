@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -48,24 +49,25 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Purple = Color(0xFF6A2BD9)
-private val Lavender = Color(0xFFEDE6FA)
-private val Ink = Color(0xFF16121C)
-private val Cream = Color(0xFFF6E7EE)
-private val Warn = Color(0xFFFFE8C2)
-private val Green = Color(0xFF1E8E3E)
-private val Red = Color(0xFFC62828)
+// Colours come from the active theme (Light or AMOLED black), see Theme.kt
+private val Purple: Color @Composable get() = LocalPalette.current.purple
+private val Lavender: Color @Composable get() = LocalPalette.current.lavender
+private val Ink: Color @Composable get() = LocalPalette.current.ink
+private val Cream: Color @Composable get() = LocalPalette.current.cream
+private val Warn: Color @Composable get() = LocalPalette.current.warn
+private val Green: Color @Composable get() = LocalPalette.current.green
+private val Red: Color @Composable get() = LocalPalette.current.red
+private val Bg: Color @Composable get() = LocalPalette.current.bg
+private val Hero: Color @Composable get() = LocalPalette.current.hero
+private val Outline: Color @Composable get() = LocalPalette.current.outline
 
 enum class Screen { Loading, Lock, Home, Savings, Amount, Atm, Perks, Send, Split, Requests, Activity, Alerts, Settings, Sandbox, Expenses }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme(typography = AppTypography) {
-                ProvideTextStyle(TextStyle(fontFamily = GoogleSans)) { BuckMeApp() }
-            }
-        }
+        enableEdgeToEdge()
+        setContent { BuckMeApp() }
     }
 }
 
@@ -74,6 +76,12 @@ fun BuckMeApp() {
     val ctx = LocalContext.current
     val bank = remember { Bank(ctx.getSharedPreferences("buckme", Context.MODE_PRIVATE)) }
     val expenses = remember { ExpenseStore(ctx.getSharedPreferences("buckme", Context.MODE_PRIVATE)) }
+    AppTheme(bank.themeMode) { BuckMeContent(bank, expenses) }
+}
+
+@Composable
+private fun BuckMeContent(bank: Bank, expenses: ExpenseStore) {
+    val ctx = LocalContext.current
     var screen by remember { mutableStateOf(Screen.Loading) }
     if (screen == Screen.Loading) {
         Loading { screen = if (bank.pin.isNotEmpty()) Screen.Lock else Screen.Home }
@@ -83,7 +91,7 @@ fun BuckMeApp() {
         screen = if (screen == Screen.Amount) Screen.Savings else Screen.Home
     }
 
-    Column(Modifier.fillMaxSize().background(Color.White).systemBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Bg).systemBarsPadding()) {
         bank.message?.let {
             Text(it, Modifier.fillMaxWidth().background(Purple).clickable { bank.message = null }.padding(10.dp),
                 color = Color.White, fontSize = 13.sp)
@@ -130,7 +138,7 @@ fun Logo(size: Int = 72, tint: Color = Color.White) {
 fun Pill(text: String, modifier: Modifier = Modifier, dark: Boolean = false) {
     Box(
         modifier.clip(RoundedCornerShape(50))
-            .border(BorderStroke(1.dp, if (dark) Color.Gray else Color(0xFFBBB0D0)), RoundedCornerShape(50))
+            .border(BorderStroke(1.dp, if (dark) Color.Gray else Outline), RoundedCornerShape(50))
             .padding(horizontal = 14.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) { Text(text, color = if (dark) Color.White else Ink, fontSize = 14.sp) }
@@ -256,9 +264,9 @@ fun Loading(onDone: () -> Unit) {
         appName = "buckme",
         logo = BuckMeLogo,
         accent = Color.White,
-        background = Purple,
+        background = BrandPurple,
         textColor = Color.White,
-        subtleColor = Lavender,
+        subtleColor = BrandLavender,
         onFinished = onDone,
     )
 }
@@ -267,8 +275,8 @@ fun Loading(onDone: () -> Unit) {
 fun LockScreen(bank: Bank, onUnlock: () -> Unit) {
     var pin by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(Purple), contentAlignment = Alignment.Center) {
-        Column(Modifier.padding(24.dp).clip(RoundedCornerShape(20.dp)).background(Color.White).padding(20.dp),
+    Box(Modifier.fillMaxSize().background(BrandPurple), contentAlignment = Alignment.Center) {
+        Column(Modifier.padding(24.dp).clip(RoundedCornerShape(20.dp)).background(Bg).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Logo(48, Purple)
             Text("Enter your PIN", fontWeight = FontWeight.Bold)
@@ -302,7 +310,7 @@ fun Home(bank: Bank, go: (Screen) -> Unit) {
         if (bank.pending > 0) Banner("${money(bank.pending)} pending. Not spendable until it clears. Spend from Checking, withdraw at an ATM, or move money to Family Savings.")
         else if (bank.nearCap) Banner("You're near your Checking cap of ${money(bank.cap)}. New payments may not arrive.")
 
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ink).padding(16.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Hero).padding(16.dp)) {
             Text("buckme", color = Color.White, fontWeight = FontWeight.Bold)
             Text("PREMIUM", color = Color.Gray, fontSize = 10.sp)
             Text(money(bank.checking), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold,
@@ -314,7 +322,7 @@ fun Home(bank: Bank, go: (Screen) -> Unit) {
 
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                .border(1.dp, Color(0xFFCFC4E6), RoundedCornerShape(20.dp))
+                .border(1.dp, Outline, RoundedCornerShape(20.dp))
                 .clickable { go(Screen.Savings) }.padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -381,7 +389,7 @@ fun AmountScreen(bank: Bank, onDone: () -> Unit) {
             Text("Family Savings"); Text(money(bank.savings + amount), fontWeight = FontWeight.Bold)
             Text("Goal ${money(GOAL)}", color = Color.Gray, fontSize = 12.sp)
             LinearProgressIndicator(progress = { ((bank.savings + amount) / GOAL.toFloat()).coerceIn(0f, 1f) },
-                color = Purple, trackColor = Color.White, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                color = Purple, trackColor = Bg, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
         }
         AmountField(text, { text = it })
         PrimaryBtn("Buck Yourself") { bank.toSavings(amount); onDone() }
@@ -538,6 +546,10 @@ fun SettingsScreen(bank: Bank, onBack: () -> Unit) {
     Page {
         TopBar("Settings", onBack)
         Text("Account holders: Jason & Lucia • Chapter ${bank.chapter}", color = Color.Gray, fontSize = 13.sp)
+        Text("Theme", fontWeight = FontWeight.Medium)
+        ChipRow(listOf("System" to THEME_SYSTEM, "Light" to THEME_LIGHT, "AMOLED black" to THEME_AMOLED), bank.themeMode) { v ->
+            bank.edit { themeMode = v }
+        }
         SwitchRow("Freeze card", "Blocks purchases and transfers from Checking", bank.frozen) { v -> bank.edit { frozen = v } }
         SwitchRow("Round-up savings", "Round purchases up to the next \$10 and save the change", bank.roundUp) { v -> bank.edit { roundUp = v } }
         Text("Auto-save from incoming payments", fontWeight = FontWeight.Medium)
@@ -621,7 +633,7 @@ fun ExpensesScreen(store: ExpenseStore, onBack: () -> Unit) {
             }
         }
 
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ink).padding(16.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Hero).padding(16.dp)) {
             Text("Spent ${range.label.lowercase()}", color = Color.Gray, fontSize = 13.sp)
             Text(money(store.total(range)), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
             Text("${visible.size} expense${if (visible.size == 1) "" else "s"}", color = Color.Gray, fontSize = 12.sp)
