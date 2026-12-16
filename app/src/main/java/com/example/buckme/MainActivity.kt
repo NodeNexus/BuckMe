@@ -437,7 +437,6 @@ fun PerksScreen(bank: Bank, onBack: () -> Unit) {
 
 @Composable
 fun SendScreen(bank: Bank, onBack: () -> Unit) {
-    var who by remember { mutableIntStateOf(0) }
     var text by remember { mutableStateOf("") }
     val amount = text.toIntOrNull() ?: 0
     val ctx = LocalContext.current
@@ -452,20 +451,9 @@ fun SendScreen(bank: Bank, onBack: () -> Unit) {
 
     Page {
         TopBar("Send & Request", onBack)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CONTACTS.forEachIndexed { i, name ->
-                Column(Modifier.clickable { who = i }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(52.dp).clip(CircleShape).background(if (i == who) Purple else Lavender),
-                        contentAlignment = Alignment.Center) {
-                        Text(name.take(1), color = if (i == who) Color.White else Purple, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                    }
-                    Text(name, fontSize = 12.sp)
-                }
-            }
-        }
         Text("Checking: ${money(bank.checking)}")
         AmountField(text, { text = it })
-        PrimaryBtn("Send to ${CONTACTS[who]}") { if (bank.send(CONTACTS[who], amount)) text = "" }
+        PrimaryBtn("Send") { if (bank.send("a contact", amount)) text = "" }
         OutlineBtn("Request \u20B9$amount on WhatsApp (UPI QR)") {
             when {
                 amount <= 0 -> bank.message = "Enter an amount"
