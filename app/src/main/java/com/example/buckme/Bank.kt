@@ -46,6 +46,8 @@ class Bank(private val prefs: SharedPreferences) {
     var dailyLimit by mutableIntStateOf(prefs.getInt("dailyLimit", 0))
     var pin by mutableStateOf(prefs.getString("pin", "") ?: "")
     var themeMode by mutableIntStateOf(prefs.getInt("themeMode", THEME_SYSTEM))
+    var upiId by mutableStateOf(prefs.getString("upiId", "") ?: "")
+    var upiName by mutableStateOf(prefs.getString("upiName", "") ?: "")
     var message by mutableStateOf<String?>(null)
 
     private var bonusPaid = prefs.getBoolean("bonusPaid", false)
@@ -97,6 +99,7 @@ class Bank(private val prefs: SharedPreferences) {
             .putInt("jason", jason).putInt("lucia", lucia).putBoolean("isLucia", isLucia)
             .putInt("chapter", chapter).putBoolean("frozen", frozen).putBoolean("roundUp", roundUp)
             .putInt("autoSavePct", autoSavePct).putInt("dailyLimit", dailyLimit).putString("pin", pin).putInt("themeMode", themeMode)
+            .putString("upiId", upiId).putString("upiName", upiName)
             .putBoolean("bonusPaid", bonusPaid).putInt("spentToday", spentToday)
             .putLong("spentDay", spentDay).putInt("nextId", nextId)
             .putString("tx", tx.take(100).joinToString("\n") { "${it.kind}~${clean(it.text)}~${it.amount}~${it.time}" })

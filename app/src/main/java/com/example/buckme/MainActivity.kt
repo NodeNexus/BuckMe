@@ -440,6 +440,16 @@ fun SendScreen(bank: Bank, onBack: () -> Unit) {
     var who by remember { mutableIntStateOf(0) }
     var text by remember { mutableStateOf("") }
     val amount = text.toIntOrNull() ?: 0
+    val ctx = LocalContext.current
+    var askUpi by remember { mutableStateOf(false) }
+
+    fun requestByQr() {
+        bank.message = runCatching { shareUpiRequest(ctx, bank.upiId, bank.upiName, amount) }
+            .getOrElse { "Could not create the request: ${it.message}" }
+    }
+
+    if (askUpi) UpiDialog(bank, onDismiss = { askUpi = false }) { askUpi = false; requestByQr() }
+
     Page {
         TopBar("Send & Request", onBack)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -456,7 +466,15 @@ fun SendScreen(bank: Bank, onBack: () -> Unit) {
         Text("Checking: ${money(bank.checking)}")
         AmountField(text, { text = it })
         PrimaryBtn("Send to ${CONTACTS[who]}") { if (bank.send(CONTACTS[who], amount)) text = "" }
-        OutlineBtn("Request from ${CONTACTS[who]}") { bank.requestMoney(CONTACTS[who], amount); text = "" }
+        OutlineBtn("Request \u20B9$amount on WhatsApp (UPI QR)") {
+            when {
+                amount <= 0 -> bank.message = "Enter an amount"
+                !isValidUpiId(bank.upiId) -> askUpi = true
+                else -> requestByQr()
+            }
+        }
+        Text("Requests are real UPI payments in rupees. WhatsApp asks you whom to send the QR to.",
+            color = Color.Gray, fontSize = 12.sp)
     }
 }
 
@@ -556,6 +574,10 @@ fun SettingsScreen(bank: Bank, onBack: () -> Unit) {
         ChipRow(listOf("Off" to 0, "5%" to 5, "10%" to 10, "20%" to 20), bank.autoSavePct) { v -> bank.edit { autoSavePct = v } }
         Text("Daily spending limit", fontWeight = FontWeight.Medium)
         ChipRow(listOf("Off" to 0, "\$1,000" to 1_000, "\$5,000" to 5_000, "\$10,000" to 10_000), bank.dailyLimit) { v -> bank.edit { dailyLimit = v } }
+        Text("UPI ID for money requests", fontWeight = FontWeight.Medium)
+        var editUpi by remember { mutableStateOf(false) }
+        if (editUpi) UpiDialog(bank, onDismiss = { editUpi = false }) { editUpi = false; bank.message = "UPI ID saved" }
+        OutlineBtn(if (bank.upiId.isEmpty()) "Set your UPI ID" else bank.upiId) { editUpi = true }
         Text("App PIN (4 digits)", fontWeight = FontWeight.Medium)
         OutlinedTextField(pinText, { pinText = it.filter(Char::isDigit).take(4) }, singleLine = true,
             placeholder = { Text(if (bank.pin.isEmpty()) "No PIN set" else "PIN is set") },
@@ -688,4 +710,32 @@ fun ExpenseRow(e: Expense, onDelete: () -> Unit) {
         Text(money(e.cents), color = Ink, fontWeight = FontWeight.SemiBold)
         TextButton(onDelete, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("✕", color = Red) }
     }
+}
+
+@Composable
+fun UpiDialog(bank: Bank, onDismiss: () -> Unit, onSaved: () -> Unit) {
+    var id by remember { mutableStateOf(bank.upiId) }
+    var name by remember { mutableStateOf(bank.upiName) }
+    var wrong by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Your UPI details") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(id, { id = it.trim(); wrong = false }, label = { Text("UPI ID (name@bank)") },
+                    singleLine = true, isError = wrong,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+                OutlinedTextField(name, { name = it.take(40) }, label = { Text("Your name (shown to payer)") }, singleLine = true)
+                if (wrong) Text("That doesn't look like a UPI ID", color = Red, fontSize = 12.sp)
+                Text("Check it carefully: money goes to this ID. It is saved only on this phone.",
+                    color = Color.Gray, fontSize = 12.sp)
+            }
+        },
+        confirmButton = {
+            TextButton({
+                if (isValidUpiId(id)) { bank.edit { upiId = id; upiName = name.trim() }; onSaved() } else wrong = true
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
 }

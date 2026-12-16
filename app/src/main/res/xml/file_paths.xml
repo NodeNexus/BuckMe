@@ -2,4 +2,6 @@
 <paths>
     <!-- In-app updates are downloaded and verified here before Android's installer opens them. -->
     <cache-path name="updates" path="updates/" />
+    <!-- UPI request QR picture shared to WhatsApp. -->
+    <cache-path name="qr" path="qr/" />
 </paths>
