@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BuckMe by Vaishnav Balpande</title>
+<meta name="description" content="An expense book for Android: one balance in rupees that goes down as you spend.">
+<link rel="canonical" href="https://nodenexus.github.io/BuckMe/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="BuckMe by Vaishnav Balpande">
+<meta property="og:description" content="An expense book for Android: one balance in rupees that goes down as you spend.">
+<meta property="og:url" content="https://nodenexus.github.io/BuckMe/">
+<meta property="og:image" content="https://nodenexus.github.io/BuckMe/preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..600&amp;family=Google+Sans+Code:wght@400&amp;display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top wrap">
+<a class="me" href="https://projectsbyvaish.onrender.com"><img src="favicon.svg" alt="" width="34" height="34"><span>Vaishnav Balpande</span></a>
+<nav aria-label="Main"><a class="pill" href="../NodeNexus/">All projects</a><a class="pill dark" href="https://github.com/NodeNexus/BuckMe">GitHub</a></nav>
+</header>
+<main id="main">
+<div class="hero wrap"><h1>BuckMe</h1><p class="lead">An expense book for Android: one balance in rupees that goes down as you spend.</p><div class="actions"><a class="pill dark" href="https://github.com/NodeNexus/BuckMe">See the code</a><a class="pill" href="#build">Run it yourself</a></div></div>
+<section class="wrap" aria-label="Pictures"><div class="shots first"><figure><div class="tall"><img src="shots/home.png" alt="Home screen with the balance" width="540" height="1110" loading="lazy"><img src="shots/log.png" alt="Expense log with a form and a chart by category" width="540" height="1110" loading="lazy"><img src="shots/list.png" alt="List of expenses" width="540" height="1110" loading="lazy"></div><figcaption>The home screen, the expense log and the list. The entries are examples.</figcaption></figure></div></section>
+<section class="part wrap">
+<div class="side"><h2>What it does</h2></div>
+<div><ul class="lines"><li>Takes an expense in seconds: what it was for, how much, and one of five categories.</li><li>Shows today, this month or everything, with a chart per category and for the last six months.</li><li>Warns when 80% of the monthly budget is gone.</li><li>Asks friends for money with a UPI code that you send over WhatsApp, and works out the shares of a bill.</li><li>Saves and loads everything as a CSV file.</li><li>Locks with a PIN or your fingerprint, and has a light and a black theme.</li></ul></div>
+</section>
+<section class="part wrap" id="build">
+<div class="side"><h2>Run it</h2></div>
+<div><div class="text"><p>BuckMe is not in the Play Store.</p></div><ol class="steps"><li><div>Download <code>app-release.apk</code> from the <a href="https://github.com/NodeNexus/BuckMe/releases/latest">latest release</a> on your Android phone (Android 7 or newer).</div></li><li><div>Open it and allow the installation from your browser.</div></li><li><div>Tap the card on the home screen to set your balance.</div></li></ol></div>
+</section>
+<section class="part wrap">
+<div class="side"><h2>Build it yourself</h2></div>
+<div><div class="text"><p>You need Android Studio with Java 17, or only the Android SDK.</p>
+<pre tabindex="0"><code>git clone https://github.com/NodeNexus/BuckMe.git
+cd BuckMe
+./gradlew assembleDebug</code></pre>
+<p>The app is then in <code>app/build/outputs/apk/debug/</code>. A build of your own has another signature, so it cannot replace an installed release.</p></div></div>
+</section>
+<section class="part wrap">
+<div class="side"><h2>Updates</h2></div>
+<div><div class="text"><p>The app looks for a new version twice a day at most. Before it installs one, it checks that the file is complete, that it is really BuckMe, that it is newer, and that it has the same signature. <a href="https://github.com/NodeNexus/BuckMe/blob/main/UPDATES.md">UPDATES.md</a> describes how a new version is published.</p></div></div>
+</section>
+<section class="part wrap">
+<div class="side"><h2>Good to know</h2></div>
+<div><ul class="lines"><li>The entries are only on your phone. Save a CSV before you change phones.</li><li>BuckMe is a notebook, not a bank. It cannot see your real account, and <strong>Send</strong> only lowers the balance in the app.</li><li>It is modelled on the bank app of a video game. The savings goal, the tiers, the chapters and the sandbox come from there and use pretend money.</li></ul></div>
+</section>
+<section class="part wrap">
+<div class="side"><h2>Tested</h2></div>
+<div><div class="text"><p>Unit tests check that a CSV file brings back exactly what was saved.</p></div><pre tabindex="0"><code>./gradlew test</code></pre></div>
+</section>
+</main>
+<footer class="end wrap">
+<a class="next" href="../BuildPDF/"><span>Next project</span><b>BuildPDF</b></a>
+<p class="base"><a href="https://projectsbyvaish.onrender.com">Portfolio</a><a href="../NodeNexus/">All projects</a><a href="https://github.com/NodeNexus">GitHub</a></p>
+</footer>
+<script>if (new URLSearchParams(location.search).has('shot')) document.documentElement.classList.add('shot');</script>
+
+</body>
+</html>
