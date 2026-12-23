@@ -9,8 +9,8 @@ android {
         applicationId = "com.example.buckme"
         minSdk = 24
         targetSdk = 34
-        versionCode = 5
-        versionName = "2.3"
+        versionCode = 6
+        versionName = "2.4"
     }
     buildTypes {
         // Signed with the debug key, the same key as the builds already installed.

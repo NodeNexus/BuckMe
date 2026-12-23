@@ -256,8 +256,8 @@ fun Loading(onDone: () -> Unit) {
     AnimatedSplash(
         appName = "buckme",
         logo = BuckMeLogo,
-        accent = Color.White,
-        background = BrandPurple,
+        accent = Color(0xFFAD65FB),
+        background = Color(0xFF121212),
         textColor = Color.White,
         subtleColor = BrandLavender,
         onFinished = onDone,
