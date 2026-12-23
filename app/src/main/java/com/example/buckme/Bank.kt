@@ -6,7 +6,7 @@ import java.text.NumberFormat
 import java.util.Locale
 
 fun money(v: Int): String =
-    (if (v < 0) "-\$" else "\$") + NumberFormat.getInstance(Locale.US).format(kotlin.math.abs(v))
+    (if (v < 0) "-" else "") + CURRENCY + NumberFormat.getInstance(Locale("en", "IN")).format(kotlin.math.abs(v))
 
 // ---------- Game rules (edit freely) ----------
 const val POCKET_CAP = 20_000
@@ -18,23 +18,32 @@ const val FINAL_CHAPTER = 6
 val CONTACTS = listOf("Alex", "Sam", "Riley", "Jordan", "Casey")
 val SPEND_KINDS = setOf("Shop", "Ride", "Garage", "Livery", "Transfer", "Fee")
 
-data class Tier(val name: String, val need: Int, val cap: Int, val perk: String)
+data class Tier(val name: String, val need: Int, val perk: String)
 data class Tx(val kind: String, val text: String, val amount: Int, val time: Long)
 data class Req(val id: Int, val from: String, val amount: Int, val note: String)
 
 val TIERS = listOf(
-    Tier("Starter", 0, 500, "No perks yet"),
-    Tier("Buckin' Broke", 5_000, 1_000, "\$2,000 interest bonus (one time)"),
-    Tier("BuckDry", 10_000, 1_500, "20% off RydeMe rides"),
-    Tier("BuckMe Gold", 100_000, 2_000, "20% off garage purchases"),
-    Tier("BuckMe Premium", 500_000, 2_500, "10% off vehicle liveries"),
-    Tier("Rich as Buck", 1_000_000, 3_000, "Advances Save for the Future"),
-    Tier("Offshore Investment", 2_000_000, 3_500, "Completes Save for the Future")
+    Tier("Starter", 0, "No perks yet"),
+    Tier("Buckin' Broke", 5_000, "₹2,000 interest bonus (one time)"),
+    Tier("BuckDry", 10_000, "20% off RydeMe rides"),
+    Tier("BuckMe Gold", 100_000, "20% off garage purchases"),
+    Tier("BuckMe Premium", 500_000, "10% off vehicle liveries"),
+    Tier("Rich as Buck", 1_000_000, "Advances Save for the Future"),
+    Tier("Offshore Investment", 2_000_000, "Completes Save for the Future")
 )
 
 class Bank(private val prefs: SharedPreferences) {
     var checking by mutableIntStateOf(prefs.getInt("checking", 0))
-    var pending by mutableIntStateOf(prefs.getInt("pending", 0))
+    var balanceSet by mutableStateOf(prefs.getBoolean("balanceSet", false))
+        private set
+    var balanceSetAt by mutableLongStateOf(prefs.getLong("balanceSetAt", 0L))
+        private set
+    private var balanceFromId by mutableLongStateOf(prefs.getLong("balanceFromId", 0L))
+    var budget by mutableIntStateOf(prefs.getInt("budget", 0))
+    var biometric by mutableStateOf(prefs.getBoolean("biometric", false))
+
+    /** The expense log, which the balance is reduced by. Connected in BuckMeApp. */
+    var expenses: ExpenseStore? = null
     var savings by mutableIntStateOf(prefs.getInt("savings", 0))
     var pocket by mutableIntStateOf(
         prefs.getInt("pocket", prefs.getInt(if (prefs.getBoolean("isLucia", false)) "lucia" else "jason", 1500))
@@ -72,8 +81,21 @@ class Bank(private val prefs: SharedPreferences) {
     }
 
     val tier: Tier get() = TIERS.last { savings >= it.need }
-    val cap: Int get() = tier.cap
-    val nearCap: Boolean get() = checking >= cap * 0.9
+
+    /**
+     * The one balance, in paise: what you set (plus or minus later transfers) less every expense
+     * logged since. Deleting or editing an expense therefore corrects it automatically.
+     */
+    val balanceCents: Long
+        get() = checking * 100L - (if (balanceSet) expenses?.spentSinceId(balanceFromId) ?: 0L else 0L)
+
+    fun setBalance(rupees: Int) {
+        checking = rupees
+        balanceSet = true
+        balanceSetAt = System.currentTimeMillis()
+        balanceFromId = expenses?.nextId ?: 0L
+        save()
+    }
 
     fun discount(kind: String): Int = when (kind) {
         "Ride" -> if (savings >= 10_000) 20 else 0
@@ -91,7 +113,9 @@ class Bank(private val prefs: SharedPreferences) {
 
     private fun save() {
         prefs.edit()
-            .putInt("checking", checking).putInt("pending", pending).putInt("savings", savings)
+            .putInt("checking", checking).putInt("savings", savings)
+            .putBoolean("balanceSet", balanceSet).putLong("balanceSetAt", balanceSetAt)
+            .putLong("balanceFromId", balanceFromId).putInt("budget", budget).putBoolean("biometric", biometric)
             .putInt("pocket", pocket)
             .putInt("chapter", chapter).putBoolean("frozen", frozen).putBoolean("roundUp", roundUp)
             .putInt("autoSavePct", autoSavePct).putInt("dailyLimit", dailyLimit).putString("pin", pin).putInt("themeMode", themeMode)
@@ -102,14 +126,6 @@ class Bank(private val prefs: SharedPreferences) {
             .putString("alerts", alerts.take(30).joinToString("\n") { clean(it) })
             .putString("reqs", requests.joinToString("\n") { "${it.id}~${clean(it.from)}~${it.amount}~${clean(it.note)}" })
             .apply()
-    }
-
-    /** One time, on the first run of 2.5: the old starting balance is replaced by the logged expense total. */
-    fun resetCheckingOnce(expenseTotal: Int) {
-        if (prefs.getBoolean("checkingReset", false)) return
-        checking = expenseTotal; pending = 0
-        prefs.edit().putBoolean("checkingReset", true).apply()
-        save()
     }
 
     /** Use for simple settings changes: bank.edit { frozen = true } */
@@ -139,18 +155,10 @@ class Bank(private val prefs: SharedPreferences) {
     private fun addSavings(a: Int) {
         val before = tier
         savings += a
-        if (tier != before) alert("Upgraded to ${tier.name}! Checking cap is now ${money(cap)}")
+        if (tier != before) alert("Upgraded to ${tier.name}!")
         if (!bonusPaid && savings >= 5_000) {
             bonusPaid = true
             receive(2_000, "Interest bonus", auto = false)
-        }
-    }
-
-    private fun clearPending() {
-        val move = minOf(pending, (cap - checking).coerceAtLeast(0))
-        if (move > 0) {
-            checking += move; pending -= move
-            addTx("Info", "${money(move)} pending payment cleared", 0)
         }
     }
 
@@ -165,12 +173,8 @@ class Bank(private val prefs: SharedPreferences) {
                 addTx("Savings", "Auto-saved $autoSavePct% of $label", -s)
             }
         }
-        val add = minOf((cap - checking).coerceAtLeast(0), incoming)
-        checking += add
-        pending += incoming - add
+        checking += incoming
         addTx("Income", label, a)
-        if (incoming > add) alert("${money(incoming - add)} is pending. Free up Checking space to receive it.")
-        else if (nearCap) alert("You're near your Checking cap of ${money(cap)}. New payments may not arrive.")
     }
 
     fun requestMoney(from: String, a: Int) {
@@ -190,11 +194,10 @@ class Bank(private val prefs: SharedPreferences) {
     /** Family Savings is locked: money goes in, never out. */
     fun toSavings(a: Int) {
         if (a <= 0) { fail("Enter an amount"); return }
-        if (a > checking) { fail("Not enough in Checking"); return }
+        if (a * 100L > balanceCents) { fail("Not enough balance"); return }
         checking -= a
         addTx("Savings", "Moved ${money(a)} to Family Savings", -a)
         addSavings(a)
-        clearPending()
     }
 
     private fun canSpendFromChecking(cost: Int): Boolean {
@@ -202,12 +205,12 @@ class Bank(private val prefs: SharedPreferences) {
         return when {
             frozen -> { fail("Card is frozen. Unfreeze it in Settings"); false }
             dailyLimit > 0 && spentToday + cost > dailyLimit -> { fail("Daily limit of ${money(dailyLimit)} reached"); false }
-            checking < cost -> { fail("Can't afford ${money(cost)}"); false }
+            balanceCents < cost * 100L -> { fail("Can't afford ${money(cost)}"); false }
             else -> true
         }
     }
 
-    /** Over $1,000 always uses Checking; otherwise cash first, Checking as fallback. Tier perks apply. */
+    /** Over ₹1,000 always uses the balance; otherwise cash first, balance as fallback. Tier perks apply. */
     fun pay(price: Int, kind: String, label: String) {
         val disc = discount(kind)
         val cost = price - price * disc / 100
@@ -218,13 +221,12 @@ class Bank(private val prefs: SharedPreferences) {
             addTx(kind, label + tag, -cost)
             if (roundUp) {
                 val up = (10 - cost % 10) % 10
-                if (up > 0 && checking >= up) {
+                if (up > 0 && balanceCents >= up * 100L) {
                     checking -= up
                     addTx("Savings", "Round-up to Family Savings", -up)
                     addSavings(up)
                 }
             }
-            clearPending()
         } else {
             pocket -= cost
             addTx(kind, "$label$tag (cash)", -cost)
@@ -236,21 +238,20 @@ class Bank(private val prefs: SharedPreferences) {
         if (!canSpendFromChecking(a)) return false
         checking -= a; spentToday += a
         addTx("Transfer", "Sent to $to$note", -a)
-        clearPending()
         return true
     }
 
     // ---------- game events ----------
     fun wasted() {
         val lost = pocket; pocket = 0
-        val fee = minOf(MAINTENANCE_FEE, checking); checking -= fee
+        val fee = minOf(MAINTENANCE_FEE.toLong(), maxOf(0L, balanceCents / 100)).toInt(); checking -= fee
         addTx("Fee", "Wasted/Busted: lost ${money(lost)} cash + ${money(fee)} maintenance fee", -fee)
     }
 
     fun advanceChapter() {
         if (chapter >= FINAL_CHAPTER) { fail("Already in the final chapter"); return }
         if (chapter == 1) {
-            checking = 0; pending = 0; pocket = 0
+            setBalance(0); pocket = 0
             alert("Chapter 1 ended: Checking and cash wiped. Family Savings kept")
         }
         chapter += 1
@@ -264,7 +265,8 @@ class Bank(private val prefs: SharedPreferences) {
     fun findCash(a: Int) { pocket = minOf(POCKET_CAP, pocket + a); save() }
 
     fun reset() {
-        checking = 0; pending = 0; savings = 0; pocket = 1500
+        checking = 0; savings = 0; pocket = 1500
+        balanceSet = false; balanceSetAt = 0L; balanceFromId = 0L; budget = 0; biometric = false
         chapter = 1; frozen = false; roundUp = false; autoSavePct = 0; dailyLimit = 0; pin = ""
         bonusPaid = false; spentToday = 0; nextId = 1
         tx.clear(); alerts.clear(); requests.clear()

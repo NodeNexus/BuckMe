@@ -2,6 +2,8 @@ package com.example.buckme
 
 import android.content.Context
 import android.os.Bundle
+import androidx.compose.runtime.LaunchedEffect
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -50,41 +52,61 @@ import java.util.Date
 import java.util.Locale
 
 // Colours come from the active theme (Light or AMOLED black), see Theme.kt
-private val Purple: Color @Composable get() = LocalPalette.current.purple
-private val Lavender: Color @Composable get() = LocalPalette.current.lavender
-private val Ink: Color @Composable get() = LocalPalette.current.ink
-private val Cream: Color @Composable get() = LocalPalette.current.cream
-private val Warn: Color @Composable get() = LocalPalette.current.warn
-private val Green: Color @Composable get() = LocalPalette.current.green
-private val Red: Color @Composable get() = LocalPalette.current.red
-private val Bg: Color @Composable get() = LocalPalette.current.bg
-private val Hero: Color @Composable get() = LocalPalette.current.hero
-private val Outline: Color @Composable get() = LocalPalette.current.outline
+internal val Purple: Color @Composable get() = LocalPalette.current.purple
+internal val Lavender: Color @Composable get() = LocalPalette.current.lavender
+internal val Ink: Color @Composable get() = LocalPalette.current.ink
+internal val Cream: Color @Composable get() = LocalPalette.current.cream
+internal val Warn: Color @Composable get() = LocalPalette.current.warn
+internal val Green: Color @Composable get() = LocalPalette.current.green
+internal val Red: Color @Composable get() = LocalPalette.current.red
+internal val Bg: Color @Composable get() = LocalPalette.current.bg
+internal val Hero: Color @Composable get() = LocalPalette.current.hero
+internal val Outline: Color @Composable get() = LocalPalette.current.outline
 
 enum class Screen { Loading, Lock, Home, Savings, Amount, Perks, Send, Split, Requests, Activity, Alerts, Settings, Sandbox, Expenses }
 
+const val ACTION_ADD_EXPENSE = "com.example.buckme.ADD_EXPENSE"
+
 class MainActivity : ComponentActivity() {
+    /** Set when the "Add expense" app shortcut was used and not yet acted on. */
+    private var quickAdd by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { BuckMeApp() }
+        if (savedInstanceState == null) quickAdd = intent?.action == ACTION_ADD_EXPENSE
+        setContent { BuckMeApp(quickAdd) { quickAdd = false } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ACTION_ADD_EXPENSE) quickAdd = true
     }
 }
 
 @Composable
-fun BuckMeApp() {
+fun BuckMeApp(quickAdd: Boolean, onQuickAddDone: () -> Unit) {
     val ctx = LocalContext.current
     val bank = remember { Bank(ctx.getSharedPreferences("buckme", Context.MODE_PRIVATE)) }
     val expenses = remember { ExpenseStore(ctx.getSharedPreferences("buckme", Context.MODE_PRIVATE)) }
-    remember { bank.resetCheckingOnce((expenses.total(Range.All) / 100).toInt()) }
-    AppTheme(bank.themeMode) { BuckMeContent(bank, expenses) }
+    remember { bank.expenses = expenses }
+    AppTheme(bank.themeMode) { BuckMeContent(bank, expenses, quickAdd, onQuickAddDone) }
 }
 
 @Composable
-private fun BuckMeContent(bank: Bank, expenses: ExpenseStore) {
+private fun BuckMeContent(bank: Bank, expenses: ExpenseStore, quickAdd: Boolean, onQuickAddDone: () -> Unit) {
     val ctx = LocalContext.current
     var screen by remember { mutableStateOf(Screen.Loading) }
-    if (screen == Screen.Loading) {
+    // The shortcut skips the splash, and waits behind the PIN if there is one.
+    LaunchedEffect(quickAdd, screen) {
+        if (!quickAdd) return@LaunchedEffect
+        when (screen) {
+            Screen.Loading -> screen = if (bank.pin.isNotEmpty()) Screen.Lock else Screen.Expenses
+            Screen.Lock -> Unit
+            else -> { screen = Screen.Expenses; onQuickAddDone() }
+        }
+    }
+    if (screen == Screen.Loading && !quickAdd) {
         Loading { screen = if (bank.pin.isNotEmpty()) Screen.Lock else Screen.Home }
         return
     }
@@ -102,7 +124,7 @@ private fun BuckMeContent(bank: Bank, expenses: ExpenseStore) {
             when (screen) {
                 Screen.Loading -> Unit
                 Screen.Lock -> LockScreen(bank) { screen = Screen.Home }
-                Screen.Home -> Home(bank, expenses.total(Range.All)) { screen = it }
+                Screen.Home -> Home(bank, expenses) { screen = it }
                 Screen.Savings -> SavingsDetail(bank, back) { screen = Screen.Amount }
                 Screen.Amount -> AmountScreen(bank) { screen = Screen.Savings }
                 Screen.Perks -> PerksScreen(bank, back)
@@ -111,9 +133,9 @@ private fun BuckMeContent(bank: Bank, expenses: ExpenseStore) {
                 Screen.Requests -> RequestsScreen(bank, back)
                 Screen.Activity -> ActivityScreen(bank, back)
                 Screen.Alerts -> AlertsScreen(bank, back)
-                Screen.Settings -> SettingsScreen(bank, back)
+                Screen.Settings -> SettingsScreen(bank, expenses, back)
                 Screen.Sandbox -> SandboxScreen(bank, back)
-                Screen.Expenses -> ExpensesScreen(expenses, back)
+                Screen.Expenses -> ExpensesScreen(expenses, bank.budget, back)
             }
         }
     }
@@ -179,7 +201,7 @@ fun Page(content: @Composable ColumnScope.() -> Unit) {
 fun AmountField(value: String, onChange: (String) -> Unit, quick: List<Int> = listOf(100, 500, 1000, 5000)) {
     Column {
         OutlinedTextField(value, { onChange(it.filter(Char::isDigit).take(9)) },
-            label = { Text("Amount (\$)") }, singleLine = true,
+            label = { Text("Amount ($CURRENCY)") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth())
         Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -268,6 +290,9 @@ fun Loading(onDone: () -> Unit) {
 fun LockScreen(bank: Bank, onUnlock: () -> Unit) {
     var pin by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val fingerprint = bank.biometric && canUseFingerprint(ctx)
+    LaunchedEffect(Unit) { if (fingerprint) askFingerprint(ctx, onUnlock) { bank.message = it } }
     Box(Modifier.fillMaxSize().background(BrandPurple), contentAlignment = Alignment.Center) {
         Column(Modifier.padding(24.dp).clip(RoundedCornerShape(20.dp)).background(Bg).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -278,12 +303,15 @@ fun LockScreen(bank: Bank, onUnlock: () -> Unit) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
             if (wrong) Text("Wrong PIN", color = Red, fontSize = 12.sp)
             PrimaryBtn("Unlock") { if (pin == bank.pin) onUnlock() else wrong = true }
+            if (fingerprint) OutlineBtn("Use fingerprint") { askFingerprint(ctx, onUnlock) { bank.message = it } }
         }
     }
 }
 
 @Composable
-fun Home(bank: Bank, spentCents: Long, go: (Screen) -> Unit) {
+fun Home(bank: Bank, expenses: ExpenseStore, go: (Screen) -> Unit) {
+    var editBalance by remember { mutableStateOf(false) }
+    if (editBalance) BalanceDialog(bank) { editBalance = false }
     Page {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Logo(30, Purple)
@@ -295,19 +323,21 @@ fun Home(bank: Bank, spentCents: Long, go: (Screen) -> Unit) {
             Spacer(Modifier.width(30.dp))
         }
 
-        if (bank.frozen) Banner("Your card is frozen. Purchases and transfers from Checking are blocked.")
-        if (bank.pending > 0) Banner("${money(bank.pending)} pending. Not spendable until it clears. Spend from Checking or move money to Family Savings.")
-        if (spentCents >= bank.cap * 90L) Banner("Your logged expenses are near or over the ${money(bank.cap)} cap.")
+        if (bank.frozen) Banner("Your card is frozen. Purchases and transfers from your balance are blocked.")
 
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Hero).padding(16.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Hero)
+            .clickable { editBalance = true }.padding(16.dp)) {
             Text("buckme", color = Color.White, fontWeight = FontWeight.Bold)
             Text("PREMIUM", color = Color.Gray, fontSize = 10.sp)
-            Text(money(spentCents), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
-            Text("Cap ${money(bank.cap)}", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
+            Text(if (bank.balanceSet) money(bank.balanceCents) else "Set balance", color = Color.White,
+                fontSize = if (bank.balanceSet) 36.sp else 30.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End, maxLines = 1)
+            Text(if (bank.balanceSet) "Tap to change" else "Tap to enter what you have now", color = Color.Gray,
+                fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
             Spacer(Modifier.height(8.dp))
-            Pill("Checking account", Modifier.fillMaxWidth(), dark = true)
+            Pill("Balance", Modifier.fillMaxWidth(), dark = true)
         }
+        BudgetBar(bank.budget, expenses.total(Range.Month))
 
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
@@ -372,7 +402,7 @@ fun AmountScreen(bank: Bank, onDone: () -> Unit) {
             Text(money(amount), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Purple)
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Lavender).padding(14.dp)) {
-            Text("Available balance"); Text(money(bank.checking - amount), fontWeight = FontWeight.Bold)
+            Text("Balance after"); Text(money(bank.balanceCents - amount * 100L), fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             Text("Family Savings"); Text(money(bank.savings + amount), fontWeight = FontWeight.Bold)
             Text("Goal ${money(GOAL)}", color = Color.Gray, fontSize = 12.sp)
@@ -398,11 +428,11 @@ fun PerksScreen(bank: Bank, onBack: () -> Unit) {
                 .background(if (active) Purple else Lavender).padding(12.dp)) {
                 val c = if (active) Color.White else Ink
                 Text(t.name + if (unlocked) "  ✓" else "", color = c, fontWeight = FontWeight.Bold)
-                Text("Saved ${money(t.need)}  •  Checking cap ${money(t.cap)}", color = c, fontSize = 12.sp)
+                Text("Saved ${money(t.need)}", color = c, fontSize = 12.sp)
                 Text(t.perk, color = c, fontSize = 13.sp)
             }
         }
-        Text("Livery discount also unlocks for everyone at the start of Chapter 4. Savings milestones don't skip the story requirement for raising caps further.",
+        Text("Livery discount also unlocks for everyone at the start of Chapter 4.",
             color = Color.Gray, fontSize = 12.sp)
     }
 }
@@ -423,10 +453,10 @@ fun SendScreen(bank: Bank, onBack: () -> Unit) {
 
     Page {
         TopBar("Send & Request", onBack)
-        Text("Available balance: ${money(bank.checking)}")
+        Text("Balance: ${money(bank.balanceCents)}")
         AmountField(text, { text = it })
         PrimaryBtn("Send") { if (bank.send("a contact", amount)) text = "" }
-        OutlineBtn("Request \u20B9$amount on WhatsApp (UPI QR)") {
+        OutlineBtn("Request ${money(amount)} on WhatsApp (UPI QR)") {
             when {
                 amount <= 0 -> bank.message = "Enter an amount"
                 !isValidUpiId(bank.upiId) -> askUpi = true
@@ -519,21 +549,23 @@ fun AlertsScreen(bank: Bank, onBack: () -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(bank: Bank, onBack: () -> Unit) {
+fun SettingsScreen(bank: Bank, expenses: ExpenseStore, onBack: () -> Unit) {
     var pinText by remember { mutableStateOf("") }
     Page {
         TopBar("Settings", onBack)
         Text("Chapter ${bank.chapter}", color = Color.Gray, fontSize = 13.sp)
+        BudgetSetting(bank)
+        BackupSetting(expenses, bank.balanceSetAt) { bank.message = it }
         Text("Theme", fontWeight = FontWeight.Medium)
         ChipRow(listOf("System" to THEME_SYSTEM, "Light" to THEME_LIGHT, "AMOLED black" to THEME_AMOLED), bank.themeMode) { v ->
             bank.edit { themeMode = v }
         }
-        SwitchRow("Freeze card", "Blocks purchases and transfers from Checking", bank.frozen) { v -> bank.edit { frozen = v } }
-        SwitchRow("Round-up savings", "Round purchases up to the next \$10 and save the change", bank.roundUp) { v -> bank.edit { roundUp = v } }
+        SwitchRow("Freeze card", "Blocks purchases and transfers from your balance", bank.frozen) { v -> bank.edit { frozen = v } }
+        SwitchRow("Round-up savings", "Round purchases up to the next ${CURRENCY}10 and save the change", bank.roundUp) { v -> bank.edit { roundUp = v } }
         Text("Auto-save from incoming payments", fontWeight = FontWeight.Medium)
         ChipRow(listOf("Off" to 0, "5%" to 5, "10%" to 10, "20%" to 20), bank.autoSavePct) { v -> bank.edit { autoSavePct = v } }
         Text("Daily spending limit", fontWeight = FontWeight.Medium)
-        ChipRow(listOf("Off" to 0, "\$1,000" to 1_000, "\$5,000" to 5_000, "\$10,000" to 10_000), bank.dailyLimit) { v -> bank.edit { dailyLimit = v } }
+        ChipRow(listOf("Off" to 0, money(1_000) to 1_000, money(5_000) to 5_000, money(10_000) to 10_000), bank.dailyLimit) { v -> bank.edit { dailyLimit = v } }
         Text("UPI ID for money requests", fontWeight = FontWeight.Medium)
         var editUpi by remember { mutableStateOf(false) }
         if (editUpi) UpiDialog(bank, onDismiss = { editUpi = false }) { editUpi = false; bank.message = "UPI ID saved" }
@@ -546,7 +578,15 @@ fun SettingsScreen(bank: Bank, onBack: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ if (pinText.length == 4) { bank.edit { pin = pinText; message = "PIN saved" }; pinText = "" } else bank.message = "PIN must be 4 digits" },
                 colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text("Set PIN") }
-            OutlinedButton({ bank.edit { pin = ""; message = "PIN removed" } }) { Text("Remove PIN", color = Purple) }
+            OutlinedButton({ bank.edit { pin = ""; biometric = false; message = "PIN removed" } }) { Text("Remove PIN", color = Purple) }
+        }
+        val context = LocalContext.current
+        if (bank.pin.isNotEmpty() && canUseFingerprint(context)) {
+            SwitchRow("Fingerprint unlock", "Your PIN still works", bank.biometric) { on ->
+                // Turning it on needs one successful scan, so it cannot be enabled on a phone with no fingerprint.
+                if (on) askFingerprint(context, { bank.edit { biometric = true } }) { bank.message = it }
+                else bank.edit { biometric = false }
+            }
         }
         OutlineBtn("Reset all data") { bank.reset() }
         val ctx = LocalContext.current
@@ -568,107 +608,18 @@ fun SandboxScreen(bank: Bank, onBack: () -> Unit) {
         TopBar("Sandbox", onBack)
         Text("Chapter ${bank.chapter}.",
             fontSize = 13.sp, color = Color.Gray)
-        OutlineBtn("Receive payment \$5,000") { bank.receive(5_000) }
-        OutlineBtn("Receive payment \$20,000") { bank.receive(20_000) }
-        OutlineBtn("Incoming request \$300") { bank.addRequest(CONTACTS.random(), 300, "Dinner") }
-        OutlineBtn("Find \$1,000 cash") { bank.findCash(1_000) }
-        OutlineBtn("Buy item \$250 (cash first)") { bank.pay(250, "Shop", "Store purchase") }
-        OutlineBtn("Buy item \$2,500 (auto-pay Checking)") { bank.pay(2_500, "Shop", "Big purchase") }
-        OutlineBtn("RydeMe ride \$40") { bank.pay(40, "Ride", "RydeMe ride") }
-        OutlineBtn("Garage purchase \$5,000") { bank.pay(5_000, "Garage", "Garage upgrade") }
-        OutlineBtn("Vehicle livery \$800") { bank.pay(800, "Livery", "Vehicle livery") }
+        OutlineBtn("Receive payment ₹5,000") { bank.receive(5_000) }
+        OutlineBtn("Receive payment ₹20,000") { bank.receive(20_000) }
+        OutlineBtn("Incoming request ₹300") { bank.addRequest(CONTACTS.random(), 300, "Dinner") }
+        OutlineBtn("Find ₹1,000 cash") { bank.findCash(1_000) }
+        OutlineBtn("Buy item ₹250 (cash first)") { bank.pay(250, "Shop", "Store purchase") }
+        OutlineBtn("Buy item ₹2,500 (from balance)") { bank.pay(2_500, "Shop", "Big purchase") }
+        OutlineBtn("RydeMe ride ₹40") { bank.pay(40, "Ride", "RydeMe ride") }
+        OutlineBtn("Garage purchase ₹5,000") { bank.pay(5_000, "Garage", "Garage upgrade") }
+        OutlineBtn("Vehicle livery ₹800") { bank.pay(800, "Livery", "Vehicle livery") }
         OutlineBtn("Get Wasted / Busted") { bank.wasted() }
         OutlineBtn("Advance chapter (Ch.1 end wipes)") { bank.advanceChapter() }
-        OutlineBtn("Test: +\$100,000 to savings") { bank.cheatSavings(100_000) }
-    }
-}
-
-// ---------- Expense log ----------
-@Composable
-fun ExpensesScreen(store: ExpenseStore, onBack: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf("") }
-    var confirmClear by remember { mutableStateOf(false) }
-    val nameFocus = remember { FocusRequester() }
-    val focus = LocalFocusManager.current
-    val range = Range.entries[store.range.coerceIn(0, Range.entries.size - 1)]
-    val visible = store.inRange(range)
-
-    fun submit() {
-        if (store.add(name, amount)) {
-            name = ""; amount = ""
-            nameFocus.requestFocus()
-        }
-    }
-
-    Page {
-        TopBar("Expense Log", onBack)
-        store.message?.let { msg ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Purple).padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(msg, Modifier.weight(1f).clickable { store.dismissMessage() },
-                    color = Color.White, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (store.undoable != null) {
-                    Text("UNDO", Modifier.clickable { store.undoDelete() }.padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
-                        color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-            }
-        }
-
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Hero).padding(16.dp)) {
-            Text("Spent ${range.label.lowercase()}", color = Color.Gray, fontSize = 13.sp)
-            Text(money(store.total(range)), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-            Text("${visible.size} expense${if (visible.size == 1) "" else "s"}", color = Color.Gray, fontSize = 12.sp)
-        }
-
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Lavender).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Add an expense", fontWeight = FontWeight.Bold, color = Purple)
-            OutlinedTextField(name, { name = it.take(60) }, label = { Text("What was it for?") },
-                singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(nameFocus),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
-            OutlinedTextField(amount, { amount = cleanAmountInput(it) }, label = { Text("Amount ($CURRENCY)") },
-                singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit(); focus.clearFocus() }))
-            PrimaryBtn("Add expense") { submit() }
-        }
-
-        ChipRow(Range.entries.map { it.label to it.ordinal }, range.ordinal) { store.setRange(Range.entries[it]) }
-        if (visible.isEmpty()) {
-            Text(if (store.items.isEmpty()) "No expenses yet. Add your first one above." else "No expenses in this period.",
-                color = Color.Gray, fontSize = 13.sp)
-        }
-        visible.forEach { e -> key(e.id) { ExpenseRow(e) { store.delete(e) } } }
-
-        if (store.items.isNotEmpty()) {
-            if (confirmClear) {
-                Text("Delete all ${store.items.size} expenses? This can't be undone.", color = Red, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ store.clearAll(); confirmClear = false },
-                        colors = ButtonDefaults.buttonColors(containerColor = Red)) { Text("Delete all") }
-                    OutlinedButton({ confirmClear = false }) { Text("Cancel", color = Purple) }
-                }
-            } else {
-                OutlineBtn("Delete all expenses") { confirmClear = true }
-            }
-        }
-    }
-}
-
-private val expenseTimeFmt = SimpleDateFormat("MMM d, HH:mm", Locale.US)
-
-@Composable
-fun ExpenseRow(e: Expense, onDelete: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Lavender)
-        .padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(e.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(expenseTimeFmt.format(Date(e.time)), fontSize = 11.sp, color = Color.Gray)
-        }
-        Text(money(e.cents), color = Ink, fontWeight = FontWeight.SemiBold)
-        TextButton(onDelete, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("✕", color = Red) }
+        OutlineBtn("Test: +₹100,000 to savings") { bank.cheatSavings(100_000) }
     }
 }
 

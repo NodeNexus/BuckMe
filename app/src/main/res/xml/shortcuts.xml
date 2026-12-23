@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon to add an expense straight away. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add_expense"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/add_expense">
+        <intent
+            android:action="com.example.buckme.ADD_EXPENSE"
+            android:targetPackage="com.example.buckme"
+            android:targetClass="com.example.buckme.MainActivity" />
+    </shortcut>
+</shortcuts>
