@@ -124,12 +124,10 @@ private fun BuckMeContent(bank: Bank, expenses: ExpenseStore) {
 // ---------- Small UI pieces ----------
 @Composable
 fun Logo(size: Int = 72, tint: Color = Color.White) {
-    // Same coin-and-"b" shapes as the splash screen and the launcher icon
+    // Same "b" as the splash screen and the launcher icon
     Canvas(Modifier.size(size.dp)) {
         scale(this.size.width / 100f, this.size.height / 100f, pivot = Offset.Zero) {
-            BuckMeLogo.strokes.forEach {
-                drawPath(it, tint, style = Stroke(width = 6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
+            drawPath(BuckMeLogoFill, tint)
         }
     }
 }
@@ -247,15 +245,10 @@ fun TxRow(t: Tx) {
 }
 
 // ---------- Screens ----------
-/** Coin outline, then the "b" stem and bowl draw in. */
 private val BuckMeLogo = SplashLogo(
-    strokes = listOf(
-        LogoPaths.oval(12f, 12f, 88f, 88f),
-        LogoPaths.line(40f, 24f, 40f, 74f),
-        LogoPaths.oval(40f, 46f, 66f, 74f),
-    ),
-    fill = LogoPaths.oval(12f, 12f, 88f, 88f),
-    fillAlpha = 0.12f,
+    strokes = BuckMeLogoOutlines,
+    fill = BuckMeLogoFill,
+    strokeWidth = 1.5f,
 )
 
 @Composable

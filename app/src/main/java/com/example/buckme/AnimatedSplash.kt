@@ -55,7 +55,7 @@ const val APP_CREATOR = "Vaishnav Balpande"
  * A logo drawn on a 100 x 100 grid. Each stroke is one continuous line and is
  * drawn in order, so the logo appears to build itself. [fill] fades in last.
  */
-class SplashLogo(val strokes: List<Path>, val fill: Path? = null, val fillAlpha: Float = 1f)
+class SplashLogo(val strokes: List<Path>, val fill: Path? = null, val fillAlpha: Float = 1f, val strokeWidth: Float = 5f)
 
 /** Small helpers for describing logos on the 100 x 100 grid. */
 object LogoPaths {
@@ -121,7 +121,7 @@ fun AnimatedSplash(
                         measure.setPath(path, false)
                         val segment = Path()
                         measure.getSegment(0f, measure.length * t, segment, true)
-                        drawPath(segment, accent, style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        drawPath(segment, accent, style = Stroke(width = logo.strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
                 }
             }
