@@ -61,7 +61,7 @@ private val Bg: Color @Composable get() = LocalPalette.current.bg
 private val Hero: Color @Composable get() = LocalPalette.current.hero
 private val Outline: Color @Composable get() = LocalPalette.current.outline
 
-enum class Screen { Loading, Lock, Home, Savings, Amount, Atm, Perks, Send, Split, Requests, Activity, Alerts, Settings, Sandbox, Expenses }
+enum class Screen { Loading, Lock, Home, Savings, Amount, Perks, Send, Split, Requests, Activity, Alerts, Settings, Sandbox, Expenses }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,6 +76,7 @@ fun BuckMeApp() {
     val ctx = LocalContext.current
     val bank = remember { Bank(ctx.getSharedPreferences("buckme", Context.MODE_PRIVATE)) }
     val expenses = remember { ExpenseStore(ctx.getSharedPreferences("buckme", Context.MODE_PRIVATE)) }
+    remember { bank.resetCheckingOnce((expenses.total(Range.All) / 100).toInt()) }
     AppTheme(bank.themeMode) { BuckMeContent(bank, expenses) }
 }
 
@@ -101,10 +102,9 @@ private fun BuckMeContent(bank: Bank, expenses: ExpenseStore) {
             when (screen) {
                 Screen.Loading -> Unit
                 Screen.Lock -> LockScreen(bank) { screen = Screen.Home }
-                Screen.Home -> Home(bank) { screen = it }
+                Screen.Home -> Home(bank, expenses.total(Range.All)) { screen = it }
                 Screen.Savings -> SavingsDetail(bank, back) { screen = Screen.Amount }
                 Screen.Amount -> AmountScreen(bank) { screen = Screen.Savings }
-                Screen.Atm -> AtmScreen(bank, back)
                 Screen.Perks -> PerksScreen(bank, back)
                 Screen.Send -> SendScreen(bank, back)
                 Screen.Split -> SplitScreen(bank, back)
@@ -283,7 +283,7 @@ fun LockScreen(bank: Bank, onUnlock: () -> Unit) {
 }
 
 @Composable
-fun Home(bank: Bank, go: (Screen) -> Unit) {
+fun Home(bank: Bank, spentCents: Long, go: (Screen) -> Unit) {
     Page {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Logo(30, Purple)
@@ -292,21 +292,17 @@ fun Home(bank: Bank, go: (Screen) -> Unit) {
                 Text(bank.tier.name, color = Color.White, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.weight(1f))
-            Box(Modifier.size(if (!bank.isLucia) 34.dp else 28.dp).clip(CircleShape).background(Color(0xFFE59A7A))
-                .clickable { bank.edit { isLucia = false } })
-            Spacer(Modifier.width(4.dp))
-            Box(Modifier.size(if (bank.isLucia) 34.dp else 28.dp).clip(CircleShape).background(Color(0xFFD97A8A))
-                .clickable { bank.edit { isLucia = true } })
+            Spacer(Modifier.width(30.dp))
         }
 
         if (bank.frozen) Banner("Your card is frozen. Purchases and transfers from Checking are blocked.")
-        if (bank.pending > 0) Banner("${money(bank.pending)} pending. Not spendable until it clears. Spend from Checking, withdraw at an ATM, or move money to Family Savings.")
-        else if (bank.nearCap) Banner("You're near your Checking cap of ${money(bank.cap)}. New payments may not arrive.")
+        if (bank.pending > 0) Banner("${money(bank.pending)} pending. Not spendable until it clears. Spend from Checking or move money to Family Savings.")
+        if (spentCents >= bank.cap * 90L) Banner("Your logged expenses are near or over the ${money(bank.cap)} cap.")
 
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Hero).padding(16.dp)) {
             Text("buckme", color = Color.White, fontWeight = FontWeight.Bold)
             Text("PREMIUM", color = Color.Gray, fontSize = 10.sp)
-            Text(money(bank.checking), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold,
+            Text(money(spentCents), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
             Text("Cap ${money(bank.cap)}", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
             Spacer(Modifier.height(8.dp))
@@ -330,7 +326,7 @@ fun Home(bank: Bank, go: (Screen) -> Unit) {
             Pill("Family Savings", Modifier.fillMaxWidth())
         }
 
-        Text("${if (bank.isLucia) "Lucia" else "Jason"}'s pocket cash: ${money(bank.pocket)}  •  Chapter ${bank.chapter}",
+        Text("Pocket cash: ${money(bank.pocket)}  •  Chapter ${bank.chapter}",
             color = Color.Gray, fontSize = 13.sp)
 
         MenuRow("Expense Log") { go(Screen.Expenses) }
@@ -342,7 +338,6 @@ fun Home(bank: Bank, go: (Screen) -> Unit) {
         MenuRow("Advantages") { go(Screen.Perks) }
         MenuRow("Settings") { go(Screen.Settings) }
         MenuRow("Sandbox (test game events)") { go(Screen.Sandbox) }
-        MenuRow("ATM Finder") { go(Screen.Atm) }
     }
 }
 
@@ -355,7 +350,7 @@ fun SavingsDetail(bank: Bank, onBack: () -> Unit, onBuck: () -> Unit) {
             Box(Modifier.size(110.dp).clip(CircleShape).background(Lavender), contentAlignment = Alignment.Center) { Text("🐷", fontSize = 52.sp) }
             Text(money(bank.savings), fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Purple)
             Pill("Goal ${money(GOAL)}")
-            Text("Locked joint account shared by Jason and Lucia. Deposits can't be withdrawn.", color = Color.Gray, fontSize = 12.sp, textAlign = TextAlign.Center)
+            Text("Locked savings account. Deposits can't be withdrawn.", color = Color.Gray, fontSize = 12.sp, textAlign = TextAlign.Center)
         }
         PrimaryBtn("Buck Yourself", onClick = onBuck)
         OutlineBtn(if (showTx) "Hide Transactions" else "View Transactions") { showTx = !showTx }
@@ -377,7 +372,7 @@ fun AmountScreen(bank: Bank, onDone: () -> Unit) {
             Text(money(amount), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Purple)
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Lavender).padding(14.dp)) {
-            Text("Checking Account"); Text(money(bank.checking - amount), fontWeight = FontWeight.Bold)
+            Text("Available balance"); Text(money(bank.checking - amount), fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             Text("Family Savings"); Text(money(bank.savings + amount), fontWeight = FontWeight.Bold)
             Text("Goal ${money(GOAL)}", color = Color.Gray, fontSize = 12.sp)
@@ -387,22 +382,6 @@ fun AmountScreen(bank: Bank, onDone: () -> Unit) {
         AmountField(text, { text = it })
         PrimaryBtn("Buck Yourself") { bank.toSavings(amount); onDone() }
         OutlineBtn("Cancel", onClick = onDone)
-    }
-}
-
-@Composable
-fun AtmScreen(bank: Bank, onBack: () -> Unit) {
-    var deposit by remember { mutableStateOf(true) }
-    var text by remember { mutableStateOf("") }
-    val amount = text.toIntOrNull() ?: 0
-    Page {
-        TopBar("ATM Finder", onBack)
-        Banner("Nearest ATM set as your GPS waypoint. Cash can only be deposited at a physical ATM.")
-        Text("${if (bank.isLucia) "Lucia" else "Jason"}'s pocket cash: ${money(bank.pocket)} / ${money(POCKET_CAP)}")
-        Text("Checking: ${money(bank.checking)} / ${money(bank.cap)}")
-        ChipRow(listOf("Deposit" to 1, "Withdraw" to 0), if (deposit) 1 else 0) { deposit = it == 1 }
-        AmountField(text, { text = it })
-        PrimaryBtn(if (deposit) "Deposit" else "Withdraw") { if (deposit) bank.deposit(amount) else bank.withdraw(amount) }
     }
 }
 
@@ -444,7 +423,7 @@ fun SendScreen(bank: Bank, onBack: () -> Unit) {
 
     Page {
         TopBar("Send & Request", onBack)
-        Text("Checking: ${money(bank.checking)}")
+        Text("Available balance: ${money(bank.checking)}")
         AmountField(text, { text = it })
         PrimaryBtn("Send") { if (bank.send("a contact", amount)) text = "" }
         OutlineBtn("Request \u20B9$amount on WhatsApp (UPI QR)") {
@@ -544,7 +523,7 @@ fun SettingsScreen(bank: Bank, onBack: () -> Unit) {
     var pinText by remember { mutableStateOf("") }
     Page {
         TopBar("Settings", onBack)
-        Text("Account holders: Jason & Lucia • Chapter ${bank.chapter}", color = Color.Gray, fontSize = 13.sp)
+        Text("Chapter ${bank.chapter}", color = Color.Gray, fontSize = 13.sp)
         Text("Theme", fontWeight = FontWeight.Medium)
         ChipRow(listOf("System" to THEME_SYSTEM, "Light" to THEME_LIGHT, "AMOLED black" to THEME_AMOLED), bank.themeMode) { v ->
             bank.edit { themeMode = v }
@@ -587,7 +566,7 @@ fun SettingsScreen(bank: Bank, onBack: () -> Unit) {
 fun SandboxScreen(bank: Bank, onBack: () -> Unit) {
     Page {
         TopBar("Sandbox", onBack)
-        Text("Playing as ${if (bank.isLucia) "Lucia" else "Jason"} (tap the avatars on Home to switch). Chapter ${bank.chapter}.",
+        Text("Chapter ${bank.chapter}.",
             fontSize = 13.sp, color = Color.Gray)
         OutlineBtn("Receive payment \$5,000") { bank.receive(5_000) }
         OutlineBtn("Receive payment \$20,000") { bank.receive(20_000) }

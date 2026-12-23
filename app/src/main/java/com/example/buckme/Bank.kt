@@ -23,22 +23,22 @@ data class Tx(val kind: String, val text: String, val amount: Int, val time: Lon
 data class Req(val id: Int, val from: String, val amount: Int, val note: String)
 
 val TIERS = listOf(
-    Tier("Starter", 0, 15_000, "No perks yet"),
-    Tier("Buckin' Broke", 5_000, 15_000, "\$2,000 interest bonus (one time)"),
-    Tier("BuckDry", 10_000, 100_000, "20% off RydeMe rides"),
-    Tier("BuckMe Gold", 100_000, 500_000, "20% off garage purchases"),
-    Tier("BuckMe Premium", 500_000, 2_000_000, "10% off vehicle liveries"),
-    Tier("Rich as Buck", 1_000_000, 2_000_000, "Advances Save for the Future"),
-    Tier("Offshore Investment", 2_000_000, 2_000_000, "Completes Save for the Future")
+    Tier("Starter", 0, 500, "No perks yet"),
+    Tier("Buckin' Broke", 5_000, 1_000, "\$2,000 interest bonus (one time)"),
+    Tier("BuckDry", 10_000, 1_500, "20% off RydeMe rides"),
+    Tier("BuckMe Gold", 100_000, 2_000, "20% off garage purchases"),
+    Tier("BuckMe Premium", 500_000, 2_500, "10% off vehicle liveries"),
+    Tier("Rich as Buck", 1_000_000, 3_000, "Advances Save for the Future"),
+    Tier("Offshore Investment", 2_000_000, 3_500, "Completes Save for the Future")
 )
 
 class Bank(private val prefs: SharedPreferences) {
-    var checking by mutableIntStateOf(prefs.getInt("checking", 2193))
+    var checking by mutableIntStateOf(prefs.getInt("checking", 0))
     var pending by mutableIntStateOf(prefs.getInt("pending", 0))
     var savings by mutableIntStateOf(prefs.getInt("savings", 0))
-    var jason by mutableIntStateOf(prefs.getInt("jason", 1500))
-    var lucia by mutableIntStateOf(prefs.getInt("lucia", 800))
-    var isLucia by mutableStateOf(prefs.getBoolean("isLucia", false))
+    var pocket by mutableIntStateOf(
+        prefs.getInt("pocket", prefs.getInt(if (prefs.getBoolean("isLucia", false)) "lucia" else "jason", 1500))
+    )
     var chapter by mutableIntStateOf(prefs.getInt("chapter", 1))
     var frozen by mutableStateOf(prefs.getBoolean("frozen", false))
     var roundUp by mutableStateOf(prefs.getBoolean("roundUp", false))
@@ -71,10 +71,6 @@ class Bank(private val prefs: SharedPreferences) {
         }
     }
 
-    var pocket: Int
-        get() = if (isLucia) lucia else jason
-        set(v) { if (isLucia) lucia = v else jason = v }
-
     val tier: Tier get() = TIERS.last { savings >= it.need }
     val cap: Int get() = tier.cap
     val nearCap: Boolean get() = checking >= cap * 0.9
@@ -96,7 +92,7 @@ class Bank(private val prefs: SharedPreferences) {
     private fun save() {
         prefs.edit()
             .putInt("checking", checking).putInt("pending", pending).putInt("savings", savings)
-            .putInt("jason", jason).putInt("lucia", lucia).putBoolean("isLucia", isLucia)
+            .putInt("pocket", pocket)
             .putInt("chapter", chapter).putBoolean("frozen", frozen).putBoolean("roundUp", roundUp)
             .putInt("autoSavePct", autoSavePct).putInt("dailyLimit", dailyLimit).putString("pin", pin).putInt("themeMode", themeMode)
             .putString("upiId", upiId).putString("upiName", upiName)
@@ -106,6 +102,14 @@ class Bank(private val prefs: SharedPreferences) {
             .putString("alerts", alerts.take(30).joinToString("\n") { clean(it) })
             .putString("reqs", requests.joinToString("\n") { "${it.id}~${clean(it.from)}~${it.amount}~${clean(it.note)}" })
             .apply()
+    }
+
+    /** One time, on the first run of 2.5: the old starting balance is replaced by the logged expense total. */
+    fun resetCheckingOnce(expenseTotal: Int) {
+        if (prefs.getBoolean("checkingReset", false)) return
+        checking = expenseTotal; pending = 0
+        prefs.edit().putBoolean("checkingReset", true).apply()
+        save()
     }
 
     /** Use for simple settings changes: bank.edit { frozen = true } */
@@ -182,25 +186,6 @@ class Bank(private val prefs: SharedPreferences) {
     fun payRequest(r: Req) { if (send(r.from, r.amount, " (request)")) { requests.remove(r); save() } }
     fun declineRequest(r: Req) { requests.remove(r); save() }
 
-    // ---------- ATM ----------
-    fun deposit(a: Int) {
-        when {
-            a <= 0 -> fail("Enter an amount")
-            a > pocket -> fail("Not enough pocket cash")
-            a > cap - checking -> fail("Checking cap reached. Free up space first")
-            else -> { pocket -= a; checking += a; addTx("Transfer", "Deposited ${money(a)} at ATM", 0) }
-        }
-    }
-
-    fun withdraw(a: Int) {
-        when {
-            a <= 0 -> fail("Enter an amount")
-            a > checking -> fail("Not enough in Checking")
-            pocket + a > POCKET_CAP -> fail("Pocket cash can't exceed ${money(POCKET_CAP)}")
-            else -> { checking -= a; pocket += a; addTx("Transfer", "Withdrew ${money(a)} at ATM", 0); clearPending() }
-        }
-    }
-
     // ---------- money out ----------
     /** Family Savings is locked: money goes in, never out. */
     fun toSavings(a: Int) {
@@ -265,7 +250,7 @@ class Bank(private val prefs: SharedPreferences) {
     fun advanceChapter() {
         if (chapter >= FINAL_CHAPTER) { fail("Already in the final chapter"); return }
         if (chapter == 1) {
-            checking = 0; pending = 0; jason = 0; lucia = 0
+            checking = 0; pending = 0; pocket = 0
             alert("Chapter 1 ended: Checking and cash wiped. Family Savings kept")
         }
         chapter += 1
@@ -279,7 +264,7 @@ class Bank(private val prefs: SharedPreferences) {
     fun findCash(a: Int) { pocket = minOf(POCKET_CAP, pocket + a); save() }
 
     fun reset() {
-        checking = 2193; pending = 0; savings = 0; jason = 1500; lucia = 800; isLucia = false
+        checking = 0; pending = 0; savings = 0; pocket = 1500
         chapter = 1; frozen = false; roundUp = false; autoSavePct = 0; dailyLimit = 0; pin = ""
         bonusPaid = false; spentToday = 0; nextId = 1
         tx.clear(); alerts.clear(); requests.clear()
